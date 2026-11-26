@@ -24,7 +24,8 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 import torch
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from scipy.signal import resample_poly
 
@@ -37,6 +38,24 @@ HOP = 2048  # RAVE v1 processes audio in multiples of 2048 samples
 torch.set_num_threads(int(os.environ.get("TORCH_THREADS", "4")))
 
 app = FastAPI(title="RAVE Live (Group 6)")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ORIGINS,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+    expose_headers=["X-Processing-Seconds", "X-Model", "X-Sample-Rate", "X-Input-Seconds"],
+)
+
+
+@app.middleware("http")
+async def private_network_access(request: Request, call_next):
+    """Allow an https page (e.g. GitHub Pages) to reach a server on localhost/LAN in Chrome."""
+    response = await call_next(request)
+    if request.headers.get("access-control-request-private-network") == "true":
+        response.headers["Access-Control-Allow-Private-Network"] = "true"
+    return response
+
+
 _model = None
 _model_sr = 48000
 _model_error = None
