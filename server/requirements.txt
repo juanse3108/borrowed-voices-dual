@@ -1,0 +1,9 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+numpy
+scipy
+soundfile
+# Any recent CPU build of PyTorch can load a RAVE v1 TorchScript export.
+# If loading fails, install the version used for export instead: torch==1.11.0
+torch
