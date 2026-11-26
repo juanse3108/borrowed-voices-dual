@@ -86,3 +86,43 @@ def health():
         "max_seconds": MAX_SECONDS,
         "error": _model_error,
     }
+
+
+@app.post("/reconstruct")
+def reconstruct(audio: UploadFile = File(...), seed: int = 42):
+    if _model is None:
+        raise HTTPException(503, f"Model not loaded: {_model_error}")
+    raw = audio.file.read()
+    if len(raw) > 20 * 1024 * 1024:
+        raise HTTPException(413, "File too large")
+    try:
+        data, sr = sf.read(io.BytesIO(raw), always_2d=False)
+    except Exception as exc:
+        raise HTTPException(400, f"Could not read audio (send WAV/FLAC/OGG): {exc}")
+    x = resample(to_mono_float(data), int(sr), _model_sr)
+    x = x[: int(MAX_SECONDS * _model_sr)]
+    if len(x) < HOP:
+        raise HTTPException(400, "Recording too short")
+    n = len(x)
+    x = np.pad(x, (0, (-n) % HOP))  # RAVE needs a multiple of the hop size
+    t0 = time.time()
+    with _lock, torch.no_grad():
+        torch.manual_seed(seed)
+        y = _model(torch.from_numpy(x).reshape(1, 1, -1)).reshape(-1).cpu().numpy()
+    elapsed = time.time() - t0
+    y = y[:n]
+    peak = float(np.max(np.abs(y))) if len(y) else 0.0
+    if peak > 1e-6:
+        y = y * (0.95 / peak)  # normalise loudness for playback
+    buf = io.BytesIO()
+    sf.write(buf, np.clip(y, -1, 1), _model_sr, format="WAV", subtype="PCM_16")
+    return Response(
+        content=buf.getvalue(),
+        media_type="audio/wav",
+        headers={
+            "X-Processing-Seconds": f"{elapsed:.3f}",
+            "X-Model": MODEL_PATH.name,
+            "X-Sample-Rate": str(_model_sr),
+            "X-Input-Seconds": f"{n / _model_sr:.3f}",
+        },
+    )
