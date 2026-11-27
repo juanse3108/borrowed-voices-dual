@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAVE Live · Turn any sound into music · Group 6</title>
+<meta name="description" content="Record any sound, hear it remade by a RAVE neural audio model, and live-code a beat with it in Strudel.">
+<meta name="theme-color" content="#0F172A">
+<style>
+:root{
+  --ink:#0F172A; --ink-2:#334155; --mute:#64748B; --line:#E2E8F0; --bg:#F8FAFC; --card:#FFFFFF;
+  --violet:#7C3AED; --violet-2:#6D28D9; --violet-soft:#F3EEFF; --cyan:#22D3EE; --teal:#0E8BA0; --teal-soft:#E7F8FB;
+  --red:#E11D48; --green:#16A34A;
+  --r:20px; --shadow:0 1px 2px rgba(15,23,42,.05),0 8px 24px rgba(15,23,42,.06);
+  --serif:"Times New Roman",Times,Georgia,serif;
+  --sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,"Cascadia Code",Consolas,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:var(--violet)}
+button{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--violet);outline-offset:3px;border-radius:12px}
+.wrap{max-width:1200px;margin:0 auto;padding:0 24px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* ---------- top bar ---------- */
+.bar{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;align-items:center;justify-content:space-between;height:64px;gap:16px}
+.brand{display:flex;align-items:center;gap:12px;font-weight:700}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--ink);display:grid;place-items:center}
+.logo i{display:block;width:3px;border-radius:2px;background:#fff;margin:0 1.5px}
+.brand small{display:block;font-weight:500;color:var(--mute);font-size:12.5px;line-height:1.1}
+.status{display:flex;gap:8px;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:14px;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:#CBD5E1}
+.pill.ok .dot{background:var(--green);box-shadow:0 0 0 4px rgba(22,163,74,.15)}
+.pill.bad .dot{background:var(--red);box-shadow:0 0 0 4px rgba(225,29,72,.12)}
+.icon-btn{height:36px;width:36px;display:grid;place-items:center;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer}
+.icon-btn svg{width:18px;height:18px}
+
+/* ---------- hero ---------- */
+.hero{padding:44px 0 18px;text-align:center}
+.eyebrow{display:inline-block;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--violet);background:var(--violet-soft);padding:6px 12px;border-radius:999px}
+h1{font-family:var(--serif);font-weight:700;font-size:clamp(38px,6vw,68px);line-height:1.02;margin:16px auto 10px;max-width:900px;letter-spacing:-.01em}
+h1 em{font-style:normal;background:linear-gradient(90deg,var(--violet),var(--teal));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{font-family:var(--serif);font-style:italic;font-size:clamp(18px,2.2vw,23px);color:var(--ink-2);max-width:760px;margin:0 auto}
+
+/* stepper */
+.stepper{display:flex;justify-content:center;gap:0;margin:28px auto 6px;max-width:720px}
+.st{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;position:relative;font-size:14px;color:var(--mute);font-weight:600}
+.st::before{content:"";position:absolute;top:17px;left:calc(-50% + 22px);right:calc(50% + 22px);height:2px;background:var(--line)}
+.st:first-child::before{display:none}
+.st b{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#fff;border:2px solid var(--line);color:var(--mute);position:relative;z-index:1;transition:.25s}
+.st.active{color:var(--ink)} .st.active b{border-color:var(--violet);color:var(--violet);box-shadow:0 0 0 6px var(--violet-soft)}
+.st.done{color:var(--ink)} .st.done b{background:var(--violet);border-color:var(--violet);color:#fff}
+.st.done::before,.st.active::before{background:var(--violet)}
+
+/* ---------- layout ---------- */
+.grid{display:grid;grid-template-columns:5fr 7fr;gap:22px;margin:26px 0 22px}
+@media (max-width:960px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:26px}
+.card-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:4px}
+.card h2{font-family:var(--serif);font-size:28px;margin:0;line-height:1.15}
+.kicker{font-size:12.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.plain{font-family:var(--serif);font-style:italic;color:var(--violet);font-size:18px;margin:6px 0 0}
+.tech{color:var(--mute);font-size:13.5px;margin:14px 0 0}
+
+/* capture */
+.capture{display:flex;flex-direction:column;align-items:center;text-align:center;gap:18px;padding-top:30px}
+.recwrap{position:relative;width:168px;height:168px}
+.recwrap svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.recwrap circle{fill:none;stroke-width:6}
+.recwrap .track{stroke:var(--violet-soft)}
+.recwrap .prog{stroke:var(--violet);stroke-linecap:round;transition:stroke-dashoffset .1s linear}
+.recbtn{position:absolute;inset:16px;border-radius:50%;border:0;cursor:pointer;background:radial-gradient(circle at 35% 30%,#9F67FF,var(--violet) 55%,var(--violet-2));color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;box-shadow:0 12px 30px rgba(124,58,237,.35);transition:transform .15s}
+.recbtn:hover{transform:scale(1.03)} .recbtn:active{transform:scale(.97)}
+.recbtn svg{width:34px;height:34px}
+.recbtn span{font-weight:700;font-size:15px}
+.recbtn.on{background:radial-gradient(circle at 35% 30%,#FB7185,var(--red) 60%,#BE123C);box-shadow:0 0 0 0 rgba(225,29,72,.45);animation:pulse 1.4s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(225,29,72,.45)}70%{box-shadow:0 0 0 22px rgba(225,29,72,0)}100%{box-shadow:0 0 0 0 rgba(225,29,72,0)}}
+.meter{width:100%;height:56px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.hint{font-size:14px;color:var(--mute)}
+.kbd{font-family:var(--mono);font-size:12px;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 6px;background:#fff;color:var(--ink-2)}
+.divider{display:flex;align-items:center;gap:12px;width:100%;color:var(--mute);font-size:13px}
+.divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--line)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.chip{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:#fff;cursor:pointer;font-size:14.5px;font-weight:600;transition:.15s}
+.chip:hover{border-color:var(--violet);color:var(--violet)}
+.chip svg{width:16px;height:16px}
+.upload{cursor:pointer}
+.upload input{display:none}
+
+/* compare */
+.tracks{display:grid;gap:14px;margin-top:18px}
+.track{border:1px solid var(--line);border-radius:16px;padding:14px 14px 14px 12px;display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;background:#fff}
+.track.rave{background:linear-gradient(180deg,#fff,var(--violet-soft))}
+.play{width:52px;height:52px;border-radius:50%;border:0;cursor:pointer;display:grid;place-items:center;background:var(--ink);color:#fff;transition:.15s}
+.play:hover:not(:disabled){transform:scale(1.05)}
+.play:disabled{background:#CBD5E1;cursor:not-allowed}
+.track.rave .play{background:var(--violet)}
+.play svg{width:20px;height:20px}
+.tmeta{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+.tname{font-weight:700} .tname small{font-weight:500;color:var(--mute);margin-left:6px}
+.tdur{font-family:var(--mono);font-size:13px;color:var(--mute)}
+.wave{width:100%;height:64px;display:block;border-radius:10px;background:repeating-linear-gradient(90deg,transparent 0 7px,rgba(148,163,184,.10) 7px 8px)}
+.skeleton{position:relative;overflow:hidden}
+.skeleton::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(124,58,237,.16),transparent);animation:sh 1.1s infinite}
+@keyframes sh{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.stat{font-size:13.5px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:6px 12px;color:var(--ink-2)}
+.stat b{color:var(--ink)}
+.compare-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.btn{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer;font-weight:600;font-size:14.5px;text-decoration:none;color:var(--ink)}
+.btn:hover:not([aria-disabled=true]):not(:disabled){border-color:var(--ink)}
+.btn:disabled,.btn[aria-disabled=true]{opacity:.45;cursor:not-allowed;pointer-events:none}
+.btn svg{width:16px;height:16px}
+.empty{border:2px dashed var(--line);border-radius:16px;padding:26px;text-align:center;color:var(--mute);margin-top:18px}
+
+/* music */
+.music{margin:0 0 22px}
+.music-top{display:grid;grid-template-columns:1fr auto;gap:20px;align-items:end}
+@media (max-width:760px){.music-top{grid-template-columns:1fr}}
+.styles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px}
+@media (max-width:760px){.styles{grid-template-columns:1fr}}
+.style{text-align:left;border:1.5px solid var(--line);border-radius:16px;padding:16px;background:#fff;cursor:pointer;transition:.15s;display:flex;flex-direction:column;gap:4px}
+.style:hover{border-color:#C4B5FD}
+.style[aria-checked=true]{border-color:var(--violet);background:var(--violet-soft);box-shadow:0 0 0 4px rgba(124,58,237,.10)}
+.style .sname{font-weight:700;font-size:17px;display:flex;justify-content:space-between}
+.style .bpm{font-family:var(--mono);font-size:12.5px;color:var(--violet);background:#fff;border:1px solid #DDD6FE;border-radius:999px;padding:1px 8px}
+.style .sdesc{font-size:14px;color:var(--mute)}
+.bigplay{height:60px;padding:0 28px;border:0;border-radius:999px;background:var(--ink);color:#fff;font-weight:700;font-size:17px;display:inline-flex;align-items:center;gap:12px;cursor:pointer;box-shadow:0 10px 24px rgba(15,23,42,.22);transition:.15s}
+.bigplay:hover:not(:disabled){transform:translateY(-1px)}
+.bigplay:disabled{background:#CBD5E1;box-shadow:none;cursor:not-allowed}
+.bigplay.playing{background:var(--violet)}
+.bigplay svg{width:20px;height:20px}
+.eq{display:inline-flex;gap:3px;align-items:flex-end;height:18px}
+.eq i{width:3px;background:#fff;border-radius:2px;animation:eq .8s infinite ease-in-out}
+.eq i:nth-child(2){animation-delay:.15s}.eq i:nth-child(3){animation-delay:.3s}.eq i:nth-child(4){animation-delay:.45s}
+@keyframes eq{0%,100%{height:4px}50%{height:18px}}
+details.code{margin-top:20px;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#0B1222}
+details.code summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;padding:14px 18px;color:#E2E8F0;font-weight:600;font-size:14.5px}
+details.code summary::-webkit-details-marker{display:none}
+details.code summary .tag{font-family:var(--mono);font-size:12px;color:#A5B4FC}
+#strudelHost{min-height:120px;border-top:1px solid #1E293B}
+#strudelHost pre{margin:0;padding:18px;color:#E2E8F0;font-family:var(--mono);font-size:13.5px;line-height:1.6;overflow:auto;max-height:380px}
+#strudelHost .ph{color:#64748B;padding:18px;font-family:var(--mono);font-size:13.5px}
+.music-note{font-size:13.5px;color:var(--mute);margin-top:12px}
+
+/* explain */
+.explain{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:8px 0 34px}
+@media (max-width:960px){.explain{grid-template-columns:1fr}}
+.ex{border-radius:var(--r);padding:20px 22px;border:1px solid var(--line);background:#fff}
+.ex h3{font-family:var(--serif);font-size:22px;margin:0 0 6px}
+.ex.p h3{color:var(--violet);font-style:italic} .ex.w h3{color:var(--teal);font-style:italic}
+.ex p{margin:0;color:var(--ink-2)}
+footer{border-top:1px solid var(--line);padding:20px 0 34px;color:var(--mute);font-size:13.5px}
+footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+
+/* settings + toast */
+dialog{border:0;border-radius:var(--r);padding:0;box-shadow:0 30px 80px rgba(15,23,42,.3);width:min(560px,92vw)}
+dialog::backdrop{background:rgba(15,23,42,.35)}
+.dlg{padding:24px}
+.dlg h3{margin:0 0 4px;font-family:var(--serif);font-size:24px}
+.dlg input{width:100%;height:46px;padding:0 14px;border:1px solid var(--line);border-radius:12px;font:inherit;margin:14px 0 6px}
+.dlg .row{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+.btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:var(--ink);color:#fff;padding:12px 18px;border-radius:14px;font-size:14.5px;box-shadow:var(--shadow);transition:.25s;z-index:50;max-width:min(640px,92vw)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.err{background:var(--red)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ======================= top bar ======================= -->
+<div class="bar">
+  <div class="wrap">
+    <div class="brand">
+      <div class="logo" aria-hidden="true"><i style="height:10px"></i><i style="height:18px"></i><i style="height:13px"></i><i style="height:7px"></i></div>
+      <div>RAVE Live<small>Group 6 · AI &amp; Art · LIACS</small></div>
+    </div>
+    <div class="status">
+      <span id="pill" class="pill" role="status" aria-live="polite"><span class="dot"></span><span id="pillText">Connecting…</span></span>
+      <button class="icon-btn" id="gear" aria-label="Model server settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  <!-- ======================= hero ======================= -->
+  <section class="hero">
+    <span class="eyebrow">Neural audio · live demo</span>
+    <h1>Turn <em>any sound</em> into music.</h1>
+    <p class="lede">Knock on the table, clap, stomp or type. A machine listens, remakes your sound in its own accent, and we turn it into a beat.</p>
+    <ol class="stepper" aria-label="Progress">
+      <li class="st active" id="s1"><b>1</b>Make a sound</li>
+      <li class="st" id="s2"><b>2</b>RAVE remakes it</li>
+      <li class="st" id="s3"><b>3</b>Play it as music</li>
+    </ol>
+  </section>
+
+  <section class="grid">
+    <!-- ======================= 1 capture ======================= -->
+    <div class="card">
+      <div class="card-h"><span class="kicker">Step 1</span><span class="kicker" id="recState">Up to 4 seconds</span></div>
+      <h2>Make a sound</h2>
+      <p class="plain">Hold the laptop close and make a short, clear sound.</p>
+      <div class="capture">
+        <div class="recwrap">
+          <svg viewBox="0 0 168 168" aria-hidden="true"><circle class="track" cx="84" cy="84" r="80"/><circle class="prog" id="prog" cx="84" cy="84" r="80" stroke-dasharray="502.65" stroke-dashoffset="502.65"/></svg>
+          <button class="recbtn" id="recBtn" aria-label="Start recording">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            <span id="recLabel">Record</span>
+          </button>
+        </div>
+        <canvas class="meter" id="meter" width="800" height="112" aria-hidden="true"></canvas>
+        <div class="hint">Tap to record, tap again to stop · or press <span class="kbd">Space</span></div>
+        <div class="divider">no microphone? try one</div>
+        <div class="chips">
+          <button class="chip" data-ex="knock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 18h16M7 18V9a5 5 0 0 1 10 0v9"/></svg>Knock</button>
+          <button class="chip" data-ex="clap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v4M5.6 5.6l2.8 2.8M18.4 5.6l-2.8 2.8M4 14l8 7 8-7-4-5H8z"/></svg>Clap</button>
+          <button class="chip" data-ex="typing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Typing</button>
+          <label class="chip upload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Upload<input type="file" id="fileIn" accept="audio/*"></label>
+        </div>
+      </div>
+      <p class="tech">Recorded in your browser, trimmed of silence and sent as a WAV file. The examples are synthesised on the spot. Sounds are processed and not stored.</p>
+    </div>
+
+    <!-- ======================= 2 compare ======================= -->
+    <div class="card">
+      <div class="card-h"><span class="kicker">Step 2</span><span class="kicker">Before · after</span></div>
+      <h2>RAVE remakes it</h2>
+      <p class="plain">It squeezes your sound into a short code, then rebuilds it from what it learned.</p>
+      <div id="emptyState" class="empty">Your sound and its RAVE version will appear here.</div>
+      <div class="tracks" id="tracks" hidden>
+        <div class="track">
+          <button class="play" id="playIn" aria-label="Play your sound" disabled><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+          <div><div class="tmeta"><span class="tname">Your sound</span><span class="tdur" id="durIn">0.0 s</span></div>
+          <canvas class="wave" id="cvIn" width="1000" height="128"></canvas></div>
+        </div>
+        <div class="track rave">
+          <button class="play" id="playOut" aria-label="Play the RAVE version" disabled><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+          <div><div class="tmeta"><span class="tname">RAVE version<small>ESC-50 model</small></span><span class="tdur" id="durOut">…</span></div>
+          <canvas class="wave" id="cvOut" width="1000" height="128"></canvas></div>
+        </div>
+      </div>
+      <div class="stats" id="stats" hidden></div>
+      <div class="compare-actions" id="cmpActions" hidden>
+        <button class="btn" id="playBoth"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 5v14l8-7zM12 5v14l8-7z"/></svg>Original, then RAVE</button>
+        <a class="btn" id="dl" download="rave_version.wav" aria-disabled="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Download</a>
+      </div>
+      <p class="tech">RAVE v1 (Caillon &amp; Esling, 2021), a variational autoencoder we trained on 1,600 ESC-50 everyday sounds: encoder → latent code → decoder, 48 kHz.</p>
+    </div>
+  </section>
+
+  <!-- ======================= 3 music ======================= -->
+  <section class="card music" aria-labelledby="mh">
+    <div class="music-top">
+      <div>
+        <span class="kicker">Step 3</span>
+        <h2 id="mh">Play it as music</h2>
+        <p class="plain">Pick a style. Your RAVE sound becomes the lead instrument, and you can edit the code live.</p>
+      </div>
+      <button class="bigplay" id="beatBtn" disabled><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span id="beatLabel">Play beat</span></button>
+    </div>
+    <div class="styles" role="radiogroup" aria-label="Music style">
+      <button class="style" role="radio" aria-checked="true" data-style="house"><span class="sname">House <span class="bpm">116 BPM</span></span><span class="sdesc">Four-on-the-floor kick; your sound as the lead percussion.</span></button>
+      <button class="style" role="radio" aria-checked="false" data-style="hiphop"><span class="sname">Hip-hop <span class="bpm">90 BPM</span></span><span class="sdesc">Laid-back drums; your sound chopped into slices.</span></button>
+      <button class="style" role="radio" aria-checked="false" data-style="ambient"><span class="sname">Ambient <span class="bpm">70 BPM</span></span><span class="sdesc">Slowed down and washed in reverb over a soft pad.</span></button>
+    </div>
+    <details class="code" id="codeBox" open>
+      <summary>The live code <span class="tag" id="engineTag">Strudel</span></summary>
+      <div id="strudelHost"><div class="ph">// Your code appears here after step 2.</div></div>
+    </details>
+    <p class="music-note" id="beatMsg">Make a sound first. Code runs in <a href="https://strudel.cc" target="_blank" rel="noopener">Strudel</a>, the same tool as our piece <i>A Day in the House</i>. Offline, a simple built-in beat plays instead.</p>
+  </section>
+
+  <!-- ======================= explain ======================= -->
+  <section class="explain" aria-label="What just happened">
+    <div class="ex p"><h3>In plain words</h3><p>The computer heard your sound, wrote it down as a short secret code, then cooked it again from that recipe. Almost the same, not exactly.</p></div>
+    <div class="ex"><h3>How it works</h3><p>RAVE is a variational autoencoder. On speech, our reproduced model needed only 16 of 128 latent dimensions at 0.99 fidelity, matching the RAVE paper.</p></div>
+    <div class="ex w"><h3>Why it matters</h3><p>Every copy is a translation. The model's "accent", shaped by what it was trained on, becomes a new instrument: AI as instrument, not artist.</p></div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Group 6 · Smriti Sridhar &amp; Juan Sebastián Meléndez G. · AI &amp; Art, LIACS, Leiden University</span>
+    <span>RAVE: Caillon &amp; Esling 2021 (CC BY-NC 4.0) · ESC-50: Piczak 2015 (CC BY-NC) · Strudel (AGPL-3.0) · non-commercial</span>
+  </div>
+</footer>
+
+<dialog id="dlg">
+  <form class="dlg" method="dialog">
+    <h3>Model server</h3>
+    <div class="hint">The address of the server running our RAVE model, e.g. a Hugging Face Space or <code>http://localhost:7860</code>. You can also add <code>?server=…</code> to the page address.</div>
+    <input id="serverInput" type="url" placeholder="https://your-space.hf.space" autocomplete="off">
+    <div class="row"><button class="btn" value="cancel">Cancel</button><button class="btn primary" id="saveServer" value="save">Connect</button></div>
+  </form>
+</dialog>
+<div class="toast" id="toast" role="alert"></div>
+
+<script>
+// interaction comes next
+</script>
+</body>
+</html>
