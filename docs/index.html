@@ -305,7 +305,363 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
 <div class="toast" id="toast" role="alert"></div>
 
 <script>
-// interaction comes next
+(() => {
+  'use strict';
+  const MAX_SEC = 4, CIRC = 502.65;
+  const $ = (id) => document.getElementById(id);
+  let ctx = null;
+  const AC = () => (ctx ||= new (window.AudioContext || window.webkitAudioContext)());
+
+  // ------------------------------------------------ ui helpers
+  let toastT = null;
+  function toast(t, err) { const el = $('toast'); el.textContent = t; el.className = 'toast show' + (err ? ' err' : ''); clearTimeout(toastT); toastT = setTimeout(() => el.className = 'toast', err ? 6000 : 3200); }
+  function step(n) { [1, 2, 3].forEach((i) => { const s = $('s' + i); s.classList.toggle('done', i < n); s.classList.toggle('active', i === n); }); }
+  const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+  const STOP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+
+  // ------------------------------------------------ server
+  const params = new URLSearchParams(location.search);
+  function defaultServer() {
+    if (params.get('server')) return params.get('server');
+    try { const s = localStorage.getItem('raveServer'); if (s) return s; } catch (e) {}
+    if (location.protocol.startsWith('http') && /:7860$/.test(location.host)) return location.origin;
+    return 'http://localhost:7860';
+  }
+  let SERVER = defaultServer().replace(/\/$/, '');
+  $('gear').onclick = () => { $('serverInput').value = SERVER; $('dlg').showModal(); };
+  $('dlg').addEventListener('close', () => {
+    if ($('dlg').returnValue !== 'save') return;
+    SERVER = $('serverInput').value.trim().replace(/\/$/, '');
+    try { localStorage.setItem('raveServer', SERVER); } catch (e) {}
+    checkServer(true);
+  });
+  let serverOk = false;
+  async function checkServer(announce) {
+    $('pill').className = 'pill'; $('pillText').textContent = 'Connecting…';
+    try {
+      const r = await fetch(SERVER + '/health', { cache: 'no-store' });
+      const j = await r.json(); serverOk = !!j.ok;
+      $('pill').className = 'pill ' + (serverOk ? 'ok' : 'bad');
+      $('pillText').textContent = serverOk ? 'Model ready' : 'Model not loaded';
+      $('pill').title = serverOk ? `${j.model} · ${j.sample_rate} Hz` : (j.error || '');
+      if (announce) toast(serverOk ? 'Connected to the model server.' : 'Server reached, but the model is not loaded.', !serverOk);
+    } catch (e) {
+      serverOk = false; $('pill').className = 'pill bad'; $('pillText').textContent = 'Server offline';
+      if (announce) toast('Could not reach ' + SERVER, true);
+    }
+  }
+  checkServer(false);
+
+  // ------------------------------------------------ audio helpers
+  function toMono(buf) {
+    const n = buf.length, out = new Float32Array(n);
+    for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) out[i] += d[i] / buf.numberOfChannels; }
+    return out;
+  }
+  function trimSilence(x, sr) {
+    let peak = 0; for (const v of x) peak = Math.max(peak, Math.abs(v));
+    if (peak < 1e-4) return x;
+    const th = peak * 0.03, pad = Math.floor(0.05 * sr);
+    let a = 0, b = x.length - 1;
+    while (a < x.length && Math.abs(x[a]) < th) a++;
+    while (b > a && Math.abs(x[b]) < th) b--;
+    const s = Math.max(0, a - pad);
+    return x.slice(s, Math.min(x.length, b + pad + 1, s + MAX_SEC * sr));
+  }
+  function encodeWav(x, sr) {
+    const buf = new ArrayBuffer(44 + x.length * 2), v = new DataView(buf);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + x.length * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    w(36, 'data'); v.setUint32(40, x.length * 2, true);
+    for (let i = 0; i < x.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x[i])) * 0x7fff, true);
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+  function drawWave(canvas, x, color) {
+    const g = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
+    g.clearRect(0, 0, W, H);
+    let peak = 1e-6; for (const v of x) peak = Math.max(peak, Math.abs(v));
+    const bars = 110, bw = W / bars, step = Math.max(1, Math.floor(x.length / bars));
+    g.fillStyle = color;
+    for (let b = 0; b < bars; b++) {
+      let m = 0; for (let i = b * step; i < Math.min(x.length, (b + 1) * step); i++) m = Math.max(m, Math.abs(x[i]));
+      const h = Math.max(3, (m / peak) * H * 0.9);
+      const r = Math.min(3, bw * 0.3);
+      g.beginPath(); g.roundRect ? g.roundRect(b * bw + bw * 0.18, (H - h) / 2, bw * 0.64, h, r) : g.rect(b * bw + bw * 0.18, (H - h) / 2, bw * 0.64, h); g.fill();
+    }
+  }
+  let current = null;
+  function playBuf(buf, when = 0) {
+    const s = AC().createBufferSource(); s.buffer = buf; s.connect(AC().destination);
+    s.start(AC().currentTime + when); return s;
+  }
+
+  // ------------------------------------------------ live meter
+  const meter = $('meter'), mg = meter.getContext('2d');
+  let analyser = null, meterRAF = null;
+  function idleMeter() {
+    mg.clearRect(0, 0, meter.width, meter.height);
+    mg.strokeStyle = '#CBD5E1'; mg.lineWidth = 2; mg.beginPath();
+    mg.moveTo(0, meter.height / 2); mg.lineTo(meter.width, meter.height / 2); mg.stroke();
+  }
+  idleMeter();
+  function runMeter() {
+    const data = new Float32Array(analyser.fftSize);
+    const tick = () => {
+      analyser.getFloatTimeDomainData(data);
+      mg.clearRect(0, 0, meter.width, meter.height);
+      mg.strokeStyle = '#7C3AED'; mg.lineWidth = 3; mg.beginPath();
+      for (let i = 0; i < data.length; i++) { const x = (i / data.length) * meter.width, y = meter.height / 2 + data[i] * meter.height * 0.9; i ? mg.lineTo(x, y) : mg.moveTo(x, y); }
+      mg.stroke(); meterRAF = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+
+  // ------------------------------------------------ state
+  let inBuf = null, outBuf = null, inUrl = null, outUrl = null, busy = false;
+
+  // ------------------------------------------------ step 1: record / examples / upload
+  let rec = null, recTimer = null;
+  async function toggleRecord() {
+    if (busy) return;
+    if (rec && rec.state === 'recording') { rec.stop(); return; }
+    try {
+      await AC().resume();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const src = AC().createMediaStreamSource(stream);
+      analyser = AC().createAnalyser(); analyser.fftSize = 2048; src.connect(analyser); runMeter();
+      const chunks = []; rec = new MediaRecorder(stream);
+      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      rec.onstop = async () => {
+        clearInterval(recTimer); cancelAnimationFrame(meterRAF); idleMeter();
+        stream.getTracks().forEach((t) => t.stop()); src.disconnect();
+        $('recBtn').classList.remove('on'); $('recLabel').textContent = 'Record'; $('recState').textContent = 'Up to 4 seconds';
+        $('prog').style.strokeDashoffset = CIRC; $('recBtn').setAttribute('aria-label', 'Start recording');
+        try {
+          const decoded = await AC().decodeAudioData(await new Blob(chunks, { type: rec.mimeType }).arrayBuffer());
+          await useAudio(toMono(decoded), decoded.sampleRate);
+        } catch (e) { toast('Could not read the recording. Try again or use an example.', true); }
+      };
+      rec.start();
+      $('recBtn').classList.add('on'); $('recLabel').textContent = 'Stop'; $('recState').textContent = 'Recording…';
+      $('recBtn').setAttribute('aria-label', 'Stop recording');
+      const t0 = performance.now();
+      recTimer = setInterval(() => {
+        const p = Math.min(1, (performance.now() - t0) / (MAX_SEC * 1000));
+        $('prog').style.strokeDashoffset = CIRC * (1 - p);
+        if (p >= 1 && rec.state === 'recording') rec.stop();
+      }, 40);
+    } catch (e) { toast('Microphone not available (' + e.message + '). Try an example sound instead.', true); }
+  }
+  $('recBtn').onclick = toggleRecord;
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && !e.repeat && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement.tagName) && !document.activeElement.closest('strudel-editor,.cm-editor')) { e.preventDefault(); toggleRecord(); }
+  });
+  $('fileIn').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return; await AC().resume();
+    try { const d = await AC().decodeAudioData(await f.arrayBuffer()); await useAudio(toMono(d), d.sampleRate); }
+    catch (err) { toast('Could not read that audio file.', true); }
+    e.target.value = '';
+  };
+
+  // synthesised example sounds (no microphone needed)
+  async function synth(kind) {
+    const sr = 48000, dur = kind === 'typing' ? 1.6 : 1.2;
+    const oc = new OfflineAudioContext(1, sr * dur, sr);
+    const noise = oc.createBuffer(1, sr * dur, sr); const nd = noise.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    const burst = (t, freq, type, len, gain, q = 1) => {
+      const s = oc.createBufferSource(); s.buffer = noise; const f = oc.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+      const g = oc.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0005, t + len);
+      s.connect(f).connect(g).connect(oc.destination); s.start(t, Math.random() * 0.5, len + 0.02);
+    };
+    const thump = (t, gain) => {
+      const o = oc.createOscillator(), g = oc.createGain(); o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(55, t + 0.12);
+      g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.22); o.connect(g).connect(oc.destination); o.start(t); o.stop(t + 0.25);
+    };
+    if (kind === 'knock') [0.05, 0.3, 0.75].forEach((t, i) => { thump(t, i === 2 ? 0.7 : 0.9); burst(t, 900, 'lowpass', 0.08, 0.5); });
+    if (kind === 'clap') [0.05, 0.55].forEach((t) => { [0, 0.012, 0.024].forEach((d) => burst(t + d, 1600, 'bandpass', 0.16, 0.9, 0.8)); });
+    if (kind === 'typing') { let t = 0.05; for (let i = 0; i < 11; i++) { burst(t, 3500, 'highpass', 0.025, 0.6); burst(t + 0.008, 1200, 'bandpass', 0.03, 0.3, 2); t += 0.07 + Math.random() * 0.12; } }
+    const out = await oc.startRendering();
+    return out.getChannelData(0);
+  }
+  document.querySelectorAll('[data-ex]').forEach((b) => b.onclick = async () => {
+    if (busy) return; await AC().resume();
+    await useAudio(await synth(b.dataset.ex), 48000);
+  });
+
+  async function useAudio(x, sr) {
+    stopBeat();
+    x = trimSilence(x, sr);
+    inBuf = AC().createBuffer(1, x.length, sr); inBuf.copyToChannel(x, 0);
+    const wav = encodeWav(x, sr);
+    if (inUrl) URL.revokeObjectURL(inUrl); inUrl = URL.createObjectURL(wav);
+    $('emptyState').hidden = true; $('tracks').hidden = false;
+    drawWave($('cvIn'), x, '#0F172A'); $('durIn').textContent = (x.length / sr).toFixed(1) + ' s';
+    $('playIn').disabled = false;
+    step(2);
+    await reconstruct(wav);
+  }
+  $('playIn').onclick = () => inBuf && playBuf(inBuf);
+
+  // ------------------------------------------------ step 2: RAVE
+  async function reconstruct(wav) {
+    busy = true; outBuf = null;
+    $('playOut').disabled = true; $('beatBtn').disabled = true; $('cmpActions').hidden = true; $('stats').hidden = true;
+    const cv = $('cvOut'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); cv.classList.add('skeleton');
+    $('durOut').textContent = 'rebuilding…';
+    const t0 = performance.now();
+    try {
+      const fd = new FormData(); fd.append('audio', wav, 'sound.wav');
+      const r = await fetch(SERVER + '/reconstruct', { method: 'POST', body: fd });
+      if (!r.ok) throw new Error((await r.text()) || r.statusText);
+      const blob = await r.blob();
+      outBuf = await AC().decodeAudioData(await blob.arrayBuffer());
+      cv.classList.remove('skeleton');
+      drawWave(cv, outBuf.getChannelData(0), '#7C3AED'); $('durOut').textContent = outBuf.duration.toFixed(1) + ' s';
+      if (outUrl) URL.revokeObjectURL(outUrl); outUrl = URL.createObjectURL(blob);
+      $('dl').href = outUrl; $('dl').setAttribute('aria-disabled', 'false');
+      $('playOut').disabled = false; $('beatBtn').disabled = false; $('cmpActions').hidden = false;
+      const model = Number(r.headers.get('X-Processing-Seconds') || 0), total = (performance.now() - t0) / 1000;
+      $('stats').innerHTML = `<span class="stat">Model time <b>${model.toFixed(2)} s</b></span><span class="stat">Round trip <b>${total.toFixed(2)} s</b></span><span class="stat">Model rate <b>${(Number(r.headers.get('X-Sample-Rate') || 48000) / 1000).toFixed(0)} kHz</b></span>`;
+      $('stats').hidden = false;
+      step(3);
+      buildCode();
+      $('beatMsg').textContent = 'Ready. Press Play beat, then try editing a number in the code.';
+      playBuf(outBuf);
+    } catch (e) {
+      cv.classList.remove('skeleton'); $('durOut').textContent = 'failed'; step(2);
+      toast('Could not reach the RAVE model server. Check the address in Settings.', true);
+      checkServer(false);
+    } finally { busy = false; }
+  }
+  $('playOut').onclick = () => outBuf && playBuf(outBuf);
+  $('playBoth').onclick = () => { if (inBuf && outBuf) { playBuf(inBuf); playBuf(outBuf, inBuf.duration + 0.35); } };
+
+  // ------------------------------------------------ step 3: styles + code
+  let style = 'house';
+  document.querySelectorAll('.style').forEach((b) => b.onclick = () => {
+    document.querySelectorAll('.style').forEach((c) => c.setAttribute('aria-checked', 'false'));
+    b.setAttribute('aria-checked', 'true'); style = b.dataset.style;
+    if (outUrl) { const was = playing; stopBeat(); buildCode(); if (was) setTimeout(playBeat, 60); }
+  });
+  const STYLES = {
+    house: { bpm: 116, body: `
+// drums
+$: s("bd*4").gain(.9)
+$: s("[~ hh]*4").gain(.35)
+$: s("~ cp ~ cp").gain(.5).room(.2)
+// your sound, remade by RAVE, as the lead percussion
+$: s("rave ~ [~ rave] ~").speed("<1 1 .5 2>").gain(1.2).room(.3)
+// the original, quietly, every other bar
+$: s("~ ~ orig ~").gain(.5).delay(.25).mask("<0 1>")
+// bass line
+$: note("<a1 f1 c2 g1>*2").s("sawtooth").lpf(700).decay(.2).sustain(0).gain(.45)` },
+    hiphop: { bpm: 90, body: `
+// drums
+$: s("bd ~ ~ bd ~ ~ bd ~").gain(.95)
+$: s("~ sd").gain(.6)
+$: s("hh*8").gain(.25)
+// your RAVE sound, chopped into four slices
+$: s("rave").chop(4).speed("<1 .75>").gain(1.1).room(.2)
+// the original as a call-and-response
+$: s("~ ~ ~ orig").gain(.45).mask("<1 0>")
+$: note("<c2 eb2 g1 bb1>").s("triangle").lpf(500).gain(.5)` },
+    ambient: { bpm: 70, body: `
+// soft pulse
+$: s("bd ~ ~ ~").gain(.5).lpf(300)
+// your RAVE sound, slowed and washed in reverb
+$: s("rave").speed("<.5 .75 .5 1>").room(.95).size(.9).gain(1.1).slow(2)
+$: s("orig").speed(.5).room(.9).gain(.35).slow(4)
+// pad
+$: note("<[a3,c4,e4] [f3,a3,c4] [c3,e3,g3] [g3,b3,d4]>").s("sine").attack(.8).release(2).gain(.25).room(.8)` }
+  };
+  function buildCode() {
+    if (!outUrl) return;
+    const st = STYLES[style];
+    mountStrudel(`// RAVE Live · Group 6 (AI & Art, LIACS)
+// "rave" = your sound remade by RAVE · "orig" = what you recorded
+samples('github:tidalcycles/dirt-samples')
+samples({ rave: ['${outUrl}'], orig: ['${inUrl}'] })
+setcps(${st.bpm}/60/4)
+${st.body}`);
+  }
+
+  // ------------------------------------------------ Strudel loader (with fallback)
+  let strudelState = 'idle', strudelEl = null, currentCode = '';
+  (function loadStrudel() {
+    strudelState = 'loading';
+    const s = document.createElement('script'); s.src = 'https://unpkg.com/@strudel/repl@1.3.0';
+    s.onload = () => { strudelState = 'ready'; if (currentCode) mountStrudel(currentCode); };
+    s.onerror = () => { strudelState = 'failed'; $('engineTag').textContent = 'offline · built-in player'; if (currentCode) mountStrudel(currentCode); };
+    document.head.appendChild(s);
+  })();
+  function mountStrudel(code) {
+    currentCode = code; const host = $('strudelHost'); host.innerHTML = '';
+    if (strudelState === 'ready' && customElements.get('strudel-editor')) {
+      strudelEl = document.createElement('strudel-editor'); strudelEl.setAttribute('code', code); host.appendChild(strudelEl);
+      $('engineTag').textContent = 'Strudel · editable';
+    } else {
+      strudelEl = null; const pre = document.createElement('pre');
+      pre.textContent = code.replace(/blob:[^']+/g, '<your sound>'); host.appendChild(pre);
+    }
+  }
+
+  let playing = false;
+  function setPlaying(on, engine) {
+    playing = on; const b = $('beatBtn');
+    b.classList.toggle('playing', on);
+    b.innerHTML = on ? STOP_ICON + '<span>Stop</span><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' : PLAY_ICON + '<span>Play beat</span>';
+    if (on) $('beatMsg').textContent = engine === 'strudel' ? 'Playing in Strudel. Edit the code and press Ctrl+Enter in the editor to update it live.' : 'Playing with the built-in beat player (Strudel unavailable).';
+  }
+  async function playBeat() {
+    if (!outBuf) return; await AC().resume();
+    const ed = strudelEl && strudelEl.editor;
+    if (ed && typeof ed.evaluate === 'function') {
+      try { await ed.evaluate(); setPlaying(true, 'strudel'); return; } catch (e) { console.warn('Strudel failed, using fallback', e); }
+    }
+    fallbackStart(); setPlaying(true, 'fallback');
+  }
+  function stopBeat() {
+    const ed = strudelEl && strudelEl.editor;
+    if (ed && typeof ed.stop === 'function') { try { ed.stop(); } catch (e) {} }
+    fallbackStop(); if (playing) setPlaying(false);
+  }
+  $('beatBtn').onclick = () => (playing ? stopBeat() : playBeat());
+
+  // ------------------------------------------------ fallback beat player (works offline)
+  let fbTimer = null, fbStep = 0, fbNext = 0, noiseBuf = null;
+  const FB = {
+    house:   { bpm: 116, kick: 'x...x...x...x...', hat: '..x...x...x...x.', rave: 'x.....x.....x...', rate: [1, 1, .5, 2] },
+    hiphop:  { bpm: 90,  kick: 'x.....x...x.....', hat: 'x.x.x.x.x.x.x.x.', rave: '....x.......x...', rate: [1, .75] },
+    ambient: { bpm: 70,  kick: 'x...............', hat: '................', rave: 'x...............', rate: [.5, .75] }
+  };
+  function kick(t) { const c = AC(), o = c.createOscillator(), g = c.createGain();
+    o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(40, t + .15);
+    g.gain.setValueAtTime(.9, t); g.gain.exponentialRampToValueAtTime(.001, t + .3); o.connect(g).connect(c.destination); o.start(t); o.stop(t + .32); }
+  function hat(t) { const c = AC();
+    if (!noiseBuf) { noiseBuf = c.createBuffer(1, c.sampleRate * .05, c.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = 7000; g.gain.setValueAtTime(.25, t); g.gain.exponentialRampToValueAtTime(.001, t + .05);
+    s.connect(f).connect(g).connect(c.destination); s.start(t); }
+  function sample(buf, t, rate, gain) { const c = AC(), s = c.createBufferSource(), g = c.createGain();
+    s.buffer = buf; s.playbackRate.value = rate; g.gain.value = gain; s.connect(g).connect(c.destination); s.start(t); }
+  function fallbackStart() {
+    fallbackStop(); const p = FB[style], c = AC(), sixteenth = 60 / p.bpm / 4;
+    fbStep = 0; fbNext = c.currentTime + .05;
+    fbTimer = setInterval(() => {
+      while (fbNext < c.currentTime + .12) {
+        const i = fbStep % 16, bar = Math.floor(fbStep / 16);
+        if (p.kick[i] === 'x') kick(fbNext);
+        if (p.hat[i] === 'x') hat(fbNext);
+        if (p.rave[i] === 'x') sample(outBuf, fbNext, p.rate[bar % p.rate.length], 1);
+        if (i === 8 && bar % 2 === 1 && inBuf) sample(inBuf, fbNext, 1, .4);
+        fbNext += sixteenth; fbStep++;
+      }
+    }, 25);
+  }
+  function fallbackStop() { if (fbTimer) clearInterval(fbTimer); fbTimer = null; }
+})();
 </script>
 </body>
 </html>
