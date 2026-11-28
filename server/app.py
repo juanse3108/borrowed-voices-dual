@@ -26,7 +26,8 @@ import soundfile as sf
 import torch
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
 from scipy.signal import resample_poly
 
 HERE = Path(__file__).resolve().parent
@@ -145,3 +146,14 @@ def reconstruct(audio: UploadFile = File(...), seed: int = 42):
             "X-Input-Seconds": f"{n / _model_sr:.3f}",
         },
     )
+
+
+# Serve the web page as well, so on poster day one command runs everything:
+# open http://localhost:7860 in the browser.
+DOCS = HERE.parent / "docs"
+if DOCS.exists():
+    @app.get("/")
+    def index():
+        return FileResponse(DOCS / "index.html")
+
+    app.mount("/static", StaticFiles(directory=DOCS), name="static")
