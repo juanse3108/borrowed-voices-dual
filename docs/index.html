@@ -70,7 +70,7 @@ h1 em{font-style:normal;background:linear-gradient(90deg,var(--violet),var(--tea
 /* capture */
 .capture{display:flex;flex-direction:column;align-items:center;text-align:center;gap:18px;padding-top:30px}
 .recwrap{position:relative;width:168px;height:168px}
-.recwrap svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.recwrap>svg{position:absolute;inset:0;transform:rotate(-90deg)}
 .recwrap circle{fill:none;stroke-width:6}
 .recwrap .track{stroke:var(--violet-soft)}
 .recwrap .prog{stroke:var(--violet);stroke-linecap:round;transition:stroke-dashoffset .1s linear}
@@ -169,6 +169,7 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:var(--ink);color:#fff;padding:12px 18px;border-radius:14px;font-size:14.5px;box-shadow:var(--shadow);transition:.25s;z-index:50;max-width:min(640px,92vw)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast.err{background:var(--red)}
+@media (max-width:520px){.st{font-size:12px}.bar .brand small{display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
