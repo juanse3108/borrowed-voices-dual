@@ -1,4 +1,4 @@
-# Docker image for hosting the RAVE Live server, e.g. as a Hugging Face "Docker" Space.
+# Docker image for hosting the Borrowed Voices server, e.g. as a Hugging Face "Docker" Space.
 # Put your exported model at models/rave.ts (or set RAVE_MODEL).
 FROM python:3.10-slim
 RUN apt-get update && apt-get install -y --no-install-recommends libsndfile1 && rm -rf /var/lib/apt/lists/*

@@ -1,4 +1,4 @@
-"""RAVE Live -- reconstruction server for the Group 6 demo.
+"""Borrowed Voices -- RAVE reconstruction server for the Group 6 demo.
 
 Receives a short recording from the web page, runs it through an exported
 RAVE (v1) TorchScript model and returns the reconstruction as a WAV file.
@@ -38,7 +38,7 @@ HOP = 2048  # RAVE v1 processes audio in multiples of 2048 samples
 
 torch.set_num_threads(int(os.environ.get("TORCH_THREADS", "4")))
 
-app = FastAPI(title="RAVE Live (Group 6)")
+app = FastAPI(title="Borrowed Voices (Group 6)")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ORIGINS,
@@ -74,10 +74,10 @@ def load_model():
             for _ in range(2):
                 model(torch.zeros(1, 1, HOP * 4))
         _model, _model_sr, _model_error = model, sr, None
-        print(f"[rave-live] loaded {MODEL_PATH} at {sr} Hz")
+        print(f"[borrowed-voices] loaded {MODEL_PATH} at {sr} Hz")
     except Exception as exc:  # keep the server up so /health can report the problem
         _model, _model_error = None, f"{type(exc).__name__}: {exc}"
-        print(f"[rave-live] could not load {MODEL_PATH}: {_model_error}")
+        print(f"[borrowed-voices] could not load {MODEL_PATH}: {_model_error}")
 
 
 load_model()

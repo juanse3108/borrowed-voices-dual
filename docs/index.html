@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RAVE Live · Turn any sound into music · Group 6</title>
+<title>Borrowed Voices · turn any sound into music · Group 6</title>
 <meta name="description" content="Record any sound, hear it remade by a RAVE neural audio model, and live-code a beat with it in Strudel.">
 <meta name="theme-color" content="#0F172A">
 <style>
@@ -180,7 +180,7 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
   <div class="wrap">
     <div class="brand">
       <div class="logo" aria-hidden="true"><i style="height:10px"></i><i style="height:18px"></i><i style="height:13px"></i><i style="height:7px"></i></div>
-      <div>RAVE Live<small>Group 6 · AI &amp; Art · LIACS</small></div>
+      <div>Borrowed Voices<small>Group 6 · AI &amp; Art · LIACS</small></div>
     </div>
     <div class="status">
       <span id="pill" class="pill" role="status" aria-live="polite"><span class="dot"></span><span id="pillText">Connecting…</span></span>
@@ -194,9 +194,9 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
 <main class="wrap">
   <!-- ======================= hero ======================= -->
   <section class="hero">
-    <span class="eyebrow">Neural audio · live demo</span>
-    <h1>Turn <em>any sound</em> into music.</h1>
-    <p class="lede">Knock on the table, clap, stomp or type. A machine listens, remakes your sound in its own accent, and we turn it into a beat.</p>
+    <span class="eyebrow">Borrowed Voices · a RAVE live demo</span>
+    <h1>The machine borrows <em>your sound</em>.</h1>
+    <p class="lede">Knock on the table, clap, stomp or type. RAVE, a neural audio model, gives it back in its own accent, and we turn that borrowed voice into a beat.</p>
     <ol class="stepper" aria-label="Progress">
       <li class="st active" id="s1"><b>1</b>Make a sound</li>
       <li class="st" id="s2"><b>2</b>RAVE remakes it</li>
@@ -580,7 +580,7 @@ $: note("<[a3,c4,e4] [f3,a3,c4] [c3,e3,g3] [g3,b3,d4]>").s("sine").attack(.8).re
   function buildCode() {
     if (!outUrl) return;
     const st = STYLES[style];
-    mountStrudel(`// RAVE Live · Group 6 (AI & Art, LIACS)
+    mountStrudel(`// Borrowed Voices · Group 6 (AI & Art, LIACS)
 // "rave" = your sound remade by RAVE · "orig" = what you recorded
 samples('github:tidalcycles/dirt-samples')
 samples({ rave: ['${outUrl}'], orig: ['${inUrl}'] })

@@ -1,4 +1,6 @@
-# RAVE Live: turn any sound into music
+# Borrowed Voices
+
+*The machine borrows your sound, and gives it back as music.* A live demo of RAVE, a neural audio model.
 
 **Group 6 · AI & Art · LIACS, Leiden University**
 Smriti Sridhar & Juan Sebastián Meléndez G.
