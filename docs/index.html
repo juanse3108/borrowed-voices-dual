@@ -321,11 +321,15 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
   const STOP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
 
   // ------------------------------------------------ server
+  const PUBLIC_SERVER = 'https://smritis21-borrowed-voices.hf.space';
   const params = new URLSearchParams(location.search);
   function defaultServer() {
     if (params.get('server')) return params.get('server');
     try { const s = localStorage.getItem('raveServer'); if (s) return s; } catch (e) {}
+    // Served by the model server itself (laptop on :7860)
     if (location.protocol.startsWith('http') && /:7860$/.test(location.host)) return location.origin;
+    // On GitHub Pages, use the public Hugging Face Space
+    if (/\.github\.io$/.test(location.hostname)) return PUBLIC_SERVER;
     return 'http://localhost:7860';
   }
   let SERVER = defaultServer().replace(/\/$/, '');
@@ -336,12 +340,38 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
     try { localStorage.setItem('raveServer', SERVER); } catch (e) {}
     checkServer(true);
   });
+  // Two kinds of server: our FastAPI server (laptop, /health + /reconstruct)
+  // or the Hugging Face Gradio Space (*.hf.space), reached with @gradio/client.
+  const GRADIO_CLIENT = 'https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js';
+  function isGradio() { try { return /\.hf\.space$/.test(new URL(SERVER).hostname); } catch (e) { return false; } }
+  let gmod = null, gclient = null, gfor = null;
+  async function gradio() {
+    gmod ||= await import(GRADIO_CLIENT);
+    if (!gclient || gfor !== SERVER) { gclient = await gmod.Client.connect(SERVER); gfor = SERVER; }
+    return gclient;
+  }
+  async function getHealth() {
+    if (isGradio()) { const r = await (await gradio()).predict('/health'); return r.data[0]; }
+    const r = await fetch(SERVER + '/health', { cache: 'no-store' });
+    return r.json();
+  }
+  async function rebuildOnServer(wav) {
+    if (isGradio()) {
+      const r = await (await gradio()).predict('/rebuild_cpu', { audio: gmod.handle_file(wav) });
+      const file = r.data[0], info = r.data[1] || {};
+      const blob = await (await fetch(file.url)).blob();
+      return { blob, modelSec: info.processing_seconds || 0, sr: info.sample_rate || 48000 };
+    }
+    const fd = new FormData(); fd.append('audio', wav, 'sound.wav');
+    const r = await fetch(SERVER + '/reconstruct', { method: 'POST', body: fd });
+    if (!r.ok) throw new Error((await r.text()) || r.statusText);
+    return { blob: await r.blob(), modelSec: Number(r.headers.get('X-Processing-Seconds') || 0), sr: Number(r.headers.get('X-Sample-Rate') || 48000) };
+  }
   let serverOk = false;
   async function checkServer(announce) {
-    $('pill').className = 'pill'; $('pillText').textContent = 'Connecting…';
+    $('pill').className = 'pill'; $('pillText').textContent = isGradio() ? 'Waking the Space…' : 'Connecting…';
     try {
-      const r = await fetch(SERVER + '/health', { cache: 'no-store' });
-      const j = await r.json(); serverOk = !!j.ok;
+      const j = await getHealth(); serverOk = !!j.ok;
       $('pill').className = 'pill ' + (serverOk ? 'ok' : 'bad');
       $('pillText').textContent = serverOk ? 'Model ready' : 'Model not loaded';
       $('pill').title = serverOk ? `${j.model} · ${j.sample_rate} Hz` : (j.error || '');
@@ -513,18 +543,16 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
     $('durOut').textContent = 'rebuilding…';
     const t0 = performance.now();
     try {
-      const fd = new FormData(); fd.append('audio', wav, 'sound.wav');
-      const r = await fetch(SERVER + '/reconstruct', { method: 'POST', body: fd });
-      if (!r.ok) throw new Error((await r.text()) || r.statusText);
-      const blob = await r.blob();
+      const res = await rebuildOnServer(wav);
+      const blob = res.blob;
       outBuf = await AC().decodeAudioData(await blob.arrayBuffer());
       cv.classList.remove('skeleton');
       drawWave(cv, outBuf.getChannelData(0), '#7C3AED'); $('durOut').textContent = outBuf.duration.toFixed(1) + ' s';
       if (outUrl) URL.revokeObjectURL(outUrl); outUrl = URL.createObjectURL(blob);
       $('dl').href = outUrl; $('dl').setAttribute('aria-disabled', 'false');
       $('playOut').disabled = false; $('beatBtn').disabled = false; $('cmpActions').hidden = false;
-      const model = Number(r.headers.get('X-Processing-Seconds') || 0), total = (performance.now() - t0) / 1000;
-      $('stats').innerHTML = `<span class="stat">Model time <b>${model.toFixed(2)} s</b></span><span class="stat">Round trip <b>${total.toFixed(2)} s</b></span><span class="stat">Model rate <b>${(Number(r.headers.get('X-Sample-Rate') || 48000) / 1000).toFixed(0)} kHz</b></span>`;
+      const model = Number(res.modelSec || 0), total = (performance.now() - t0) / 1000;
+      $('stats').innerHTML = `<span class="stat">Model time <b>${model.toFixed(2)} s</b></span><span class="stat">Round trip <b>${total.toFixed(2)} s</b></span><span class="stat">Model rate <b>${(Number(res.sr || 48000) / 1000).toFixed(0)} kHz</b></span>`;
       $('stats').hidden = false;
       step(3);
       buildCode();
