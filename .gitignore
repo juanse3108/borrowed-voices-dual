@@ -2,3 +2,19 @@
 __pycache__/
 *.pyc
 server/models/*.ts
+
+# Local model files
+server/models/*.ts
+server/models/*.ckpt
+
+# Development backups
+server/app_original.py
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Frontend development backups
+docs/index_original.html
+docs/index_before_dual_js.html
+docs/index_before_strudel.html

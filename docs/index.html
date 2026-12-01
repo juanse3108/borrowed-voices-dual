@@ -234,9 +234,9 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
     <!-- ======================= 2 compare ======================= -->
     <div class="card">
       <div class="card-h"><span class="kicker">Step 2</span><span class="kicker">Before · after</span></div>
-      <h2>RAVE remakes it</h2>
+      <h2>Two models, two voices</h2>
       <p class="plain">It squeezes your sound into a short code, then rebuilds it from what it learned.</p>
-      <div id="emptyState" class="empty">Your sound and its RAVE version will appear here.</div>
+      <div id="emptyState" class="empty">Your original sound and both RAVE reconstructions will appear here.</div>
       <div class="tracks" id="tracks" hidden>
         <div class="track">
           <button class="play" id="playIn" aria-label="Play your sound" disabled><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
@@ -245,16 +245,23 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
         </div>
         <div class="track rave">
           <button class="play" id="playOut" aria-label="Play the RAVE version" disabled><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
-          <div><div class="tmeta"><span class="tname">RAVE version<small>ESC-50 model</small></span><span class="tdur" id="durOut">…</span></div>
+          <div><div class="tmeta"><span class="tname">Everyday RAVE<small>ESC-50 · RAVE v1 · 48 kHz</small></span><span class="tdur" id="durOut">…</span></div>
           <canvas class="wave" id="cvOut" width="1000" height="128"></canvas></div>
+        </div>
+        <div class="track rave">
+          <button class="play" id="playBird" aria-label="Play Bird RAVE reconstruction" disabled><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+          <div>
+            <div class="tmeta"><span class="tname">Bird RAVE <small>BirdSet · RAVE v2 · 32 kHz</small></span><span class="tdur" id="durBird">…</span></div>
+            <canvas class="wave" id="cvBird" width="1000" height="128"></canvas>
+          </div>
         </div>
       </div>
       <div class="stats" id="stats" hidden></div>
       <div class="compare-actions" id="cmpActions" hidden>
-        <button class="btn" id="playBoth"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 5v14l8-7zM12 5v14l8-7z"/></svg>Original, then RAVE</button>
+        <button class="btn" id="playBoth"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 5v14l8-7zM12 5v14l8-7z"/></svg>Compare all three</button>
         <a class="btn" id="dl" download="rave_version.wav" aria-disabled="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Download</a>
       </div>
-      <p class="tech">RAVE v1 (Caillon &amp; Esling, 2021), a variational autoencoder we trained on 1,600 ESC-50 everyday sounds: encoder → latent code → decoder, 48 kHz.</p>
+      <p class="tech">Two RAVE autoencoders trained on different sound worlds: Everyday RAVE v1 on ESC-50 (48 kHz) and Bird RAVE v2 on four bird species (32 kHz). Both reconstruct the same input recording.</p>
     </div>
   </section>
 
@@ -267,6 +274,12 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
         <p class="plain">Pick a style. Your RAVE sound becomes the lead instrument, and you can edit the code live.</p>
       </div>
       <button class="bigplay" id="beatBtn" disabled><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span id="beatLabel">Play beat</span></button>
+    </div>
+    <p class="plain">Choose which reconstructed voice becomes your instrument:</p>
+    <div class="styles" role="radiogroup" aria-label="RAVE model selection">
+      <button class="style" role="radio" aria-checked="true" data-model="everyday"><span class="sname">Everyday RAVE</span><span class="sdesc">ESC-50 sounds</span></button>
+      <button class="style" role="radio" aria-checked="false" data-model="bird"><span class="sname">Bird RAVE</span><span class="sdesc">Bird vocalizations</span></button>
+      <button class="style" role="radio" aria-checked="false" data-model="both"><span class="sname">Both models</span><span class="sdesc">Layer both reconstructions</span></button>
     </div>
     <div class="styles" role="radiogroup" aria-label="Music style">
       <button class="style" role="radio" aria-checked="true" data-style="house"><span class="sname">House <span class="bpm">116 BPM</span></span><span class="sdesc">Four-on-the-floor kick; your sound as the lead percussion.</span></button>
@@ -355,15 +368,18 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
     const r = await fetch(SERVER + '/health', { cache: 'no-store' });
     return r.json();
   }
-  async function rebuildOnServer(wav) {
+  async function rebuildOnServer(wav, modelName = 'everyday') {
     if (isGradio()) {
+      if (modelName !== 'everyday') {
+        throw new Error('The original Gradio Space does not host the Bird model. Connect to our dual-model FastAPI server.');
+      }
       const r = await (await gradio()).predict('/rebuild_cpu', { audio: gmod.handle_file(wav) });
       const file = r.data[0], info = r.data[1] || {};
       const blob = await (await fetch(file.url)).blob();
       return { blob, modelSec: info.processing_seconds || 0, sr: info.sample_rate || 48000 };
     }
     const fd = new FormData(); fd.append('audio', wav, 'sound.wav');
-    const r = await fetch(SERVER + '/reconstruct', { method: 'POST', body: fd });
+    const r = await fetch(SERVER + '/reconstruct/' + modelName, { method: 'POST', body: fd });
     if (!r.ok) throw new Error((await r.text()) || r.statusText);
     return { blob: await r.blob(), modelSec: Number(r.headers.get('X-Processing-Seconds') || 0), sr: Number(r.headers.get('X-Sample-Rate') || 48000) };
   }
@@ -424,8 +440,13 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
   }
   let current = null;
   function playBuf(buf, when = 0) {
-    const s = AC().createBufferSource(); s.buffer = buf; s.connect(AC().destination);
-    s.start(AC().currentTime + when); return s;
+    const c = AC();
+    c.resume();
+    const s = c.createBufferSource();
+    s.buffer = buf;
+    s.connect(c.destination);
+    s.start(c.currentTime + when);
+    return s;
   }
 
   // ------------------------------------------------ live meter
@@ -450,7 +471,8 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
   }
 
   // ------------------------------------------------ state
-  let inBuf = null, outBuf = null, inUrl = null, outUrl = null, busy = false;
+  let inBuf = null, outBuf = null, birdBuf = null;
+  let inUrl = null, outUrl = null, birdUrl = null, busy = false;
 
   // ------------------------------------------------ step 1: record / examples / upload
   let rec = null, recTimer = null;
@@ -537,42 +559,184 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
 
   // ------------------------------------------------ step 2: RAVE
   async function reconstruct(wav) {
-    busy = true; outBuf = null;
-    $('playOut').disabled = true; $('beatBtn').disabled = true; $('cmpActions').hidden = true; $('stats').hidden = true;
-    const cv = $('cvOut'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); cv.classList.add('skeleton');
-    $('durOut').textContent = 'rebuilding…';
+    busy = true;
+    outBuf = null;
+    birdBuf = null;
+
+    $('playOut').disabled = true;
+    $('playBird').disabled = true;
+    $('beatBtn').disabled = true;
+    $('cmpActions').hidden = true;
+    $('stats').hidden = true;
+
+    for (const [canvasId, durationId] of [
+      ['cvOut', 'durOut'],
+      ['cvBird', 'durBird']
+    ]) {
+      const cv = $(canvasId);
+      cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+      cv.classList.add('skeleton');
+      $(durationId).textContent = 'rebuilding…';
+    }
+
     const t0 = performance.now();
+
+    async function processModel(name, canvasId, durationId, playId, color) {
+      const result = await rebuildOnServer(wav, name);
+      const buffer = await AC().decodeAudioData(
+        await result.blob.arrayBuffer()
+      );
+
+      const url = URL.createObjectURL(result.blob);
+
+      const canvas = $(canvasId);
+      canvas.classList.remove('skeleton');
+
+      drawWave(canvas, buffer.getChannelData(0), color);
+      $(durationId).textContent = buffer.duration.toFixed(1) + ' s';
+      $(playId).disabled = false;
+
+      return { buffer, url, ...result };
+    }
+
     try {
-      const res = await rebuildOnServer(wav);
-      const blob = res.blob;
-      outBuf = await AC().decodeAudioData(await blob.arrayBuffer());
-      cv.classList.remove('skeleton');
-      drawWave(cv, outBuf.getChannelData(0), '#7C3AED'); $('durOut').textContent = outBuf.duration.toFixed(1) + ' s';
-      if (outUrl) URL.revokeObjectURL(outUrl); outUrl = URL.createObjectURL(blob);
-      $('dl').href = outUrl; $('dl').setAttribute('aria-disabled', 'false');
-      $('playOut').disabled = false; $('beatBtn').disabled = false; $('cmpActions').hidden = false;
-      const model = Number(res.modelSec || 0), total = (performance.now() - t0) / 1000;
-      $('stats').innerHTML = `<span class="stat">Model time <b>${model.toFixed(2)} s</b></span><span class="stat">Round trip <b>${total.toFixed(2)} s</b></span><span class="stat">Model rate <b>${(Number(res.sr || 48000) / 1000).toFixed(0)} kHz</b></span>`;
+      const results = await Promise.allSettled([
+        processModel('everyday', 'cvOut', 'durOut', 'playOut', '#7C3AED'),
+        processModel('bird', 'cvBird', 'durBird', 'playBird', '#059669')
+      ]);
+
+      const everyday = results[0];
+      const bird = results[1];
+
+      if (outUrl) URL.revokeObjectURL(outUrl);
+      if (birdUrl) URL.revokeObjectURL(birdUrl);
+
+      outUrl = null;
+      birdUrl = null;
+
+      if (everyday.status === 'fulfilled') {
+        outBuf = everyday.value.buffer;
+        outUrl = everyday.value.url;
+        $('dl').href = outUrl;
+        $('dl').download = 'everyday_rave.wav';
+        $('dl').setAttribute('aria-disabled', 'false');
+      } else {
+        $('cvOut').classList.remove('skeleton');
+        $('durOut').textContent = 'failed';
+        console.error('Everyday RAVE:', everyday.reason);
+      }
+
+      if (bird.status === 'fulfilled') {
+        birdBuf = bird.value.buffer;
+        birdUrl = bird.value.url;
+      } else {
+        $('cvBird').classList.remove('skeleton');
+        $('durBird').textContent = 'failed';
+        console.error('Bird RAVE:', bird.reason);
+      }
+
+      if (!outBuf && !birdBuf) {
+        throw new Error('Both reconstruction requests failed');
+      }
+
+      $('beatBtn').disabled = !(outBuf || birdBuf);
+      $('cmpActions').hidden = !outBuf;
+
+      const total = (performance.now() - t0) / 1000;
+      const succeeded = [outBuf, birdBuf].filter(Boolean).length;
+
+      $('stats').textContent =
+        succeeded + ' of 2 models reconstructed · ' +
+        total.toFixed(2) + ' s round trip';
       $('stats').hidden = false;
+
       step(3);
-      buildCode();
-      $('beatMsg').textContent = 'Ready. Press Play beat, then try editing a number in the code.';
-      playBuf(outBuf);
-    } catch (e) {
-      cv.classList.remove('skeleton'); $('durOut').textContent = 'failed'; step(2);
-      toast('Could not reach the RAVE model server. Check the address in Settings.', true);
+
+      if (!outBuf && birdBuf) {
+        selectedModel = 'bird';
+        document.querySelectorAll('[data-model]').forEach((b) =>
+          b.setAttribute(
+            'aria-checked',
+            String(b.dataset.model === 'bird')
+          )
+        );
+      }
+      if (outBuf || birdBuf) buildCode();
+
+      $('beatMsg').textContent =
+        'Reconstructions ready. Choose a model and a music style.';
+
+      if (outBuf) playBuf(outBuf);
+      else if (birdBuf) playBuf(birdBuf);
+
+      if (succeeded < 2) {
+        toast('One model failed. Check the browser console.', true);
+      }
+
+    } catch (error) {
+      console.error(error);
+      toast('Reconstruction failed. Check the model server.', true);
+      step(2);
       checkServer(false);
-    } finally { busy = false; }
+
+    } finally {
+      busy = false;
+    }
   }
+
   $('playOut').onclick = () => outBuf && playBuf(outBuf);
-  $('playBoth').onclick = () => { if (inBuf && outBuf) { playBuf(inBuf); playBuf(outBuf, inBuf.duration + 0.35); } };
+  $('playBird').onclick = () => birdBuf && playBuf(birdBuf);
+
+  $('playBoth').onclick = () => {
+    if (!inBuf) return;
+
+    playBuf(inBuf);
+    let at = inBuf.duration + 0.35;
+
+    if (outBuf) {
+      playBuf(outBuf, at);
+      at += outBuf.duration + 0.35;
+    }
+
+    if (birdBuf) playBuf(birdBuf, at);
+  };
 
   // ------------------------------------------------ step 3: styles + code
   let style = 'house';
+  let selectedModel = 'everyday';
+
+  document.querySelectorAll('[data-model]').forEach((button) => {
+    button.onclick = () => {
+      const choice = button.dataset.model;
+
+      if (choice === 'bird' && !birdBuf) {
+        toast('Bird reconstruction is not ready.', true);
+        return;
+      }
+      if (choice === 'everyday' && !outBuf) {
+        toast('Everyday reconstruction is not ready.', true);
+        return;
+      }
+      if (choice === 'both' && (!birdBuf || !outBuf)) {
+        toast('Both reconstructions must be ready.', true);
+        return;
+      }
+
+      document.querySelectorAll('[data-model]').forEach((b) =>
+        b.setAttribute('aria-checked', String(b === button))
+      );
+
+      selectedModel = choice;
+      const wasPlaying = playing;
+      stopBeat();
+      buildCode();
+      if (wasPlaying) playBeat();
+    };
+  });
   document.querySelectorAll('.style').forEach((b) => b.onclick = () => {
     document.querySelectorAll('.style').forEach((c) => c.setAttribute('aria-checked', 'false'));
     b.setAttribute('aria-checked', 'true'); style = b.dataset.style;
-    if (outUrl) { const was = playing; stopBeat(); buildCode(); if (was) setTimeout(playBeat, 60); }
+    if (outUrl || birdUrl) { const was = playing; stopBeat(); buildCode(); if (was) setTimeout(playBeat, 60); }
   });
   const STYLES = {
     house: { bpm: 116, body: `
@@ -606,14 +770,43 @@ $: s("orig").speed(.5).room(.9).gain(.35).slow(4)
 $: note("<[a3,c4,e4] [f3,a3,c4] [c3,e3,g3] [g3,b3,d4]>").s("sine").attack(.8).release(2).gain(.25).room(.8)` }
   };
   function buildCode() {
-    if (!outUrl) return;
+    const primaryUrl =
+      selectedModel === 'bird' ? birdUrl : outUrl;
+
+    if (!primaryUrl || !inUrl) return;
+    if (selectedModel === 'both' && !birdUrl) return;
+
     const st = STYLES[style];
-    mountStrudel(`// Borrowed Voices · Group 6 (AI & Art, LIACS)
-// "rave" = your sound remade by RAVE · "orig" = what you recorded
+
+    // In Both mode, duplicate the RAVE instrument line
+    // using the Bird reconstruction at a quieter gain.
+    const extraLayer = selectedModel === 'both'
+      ? st.body.split('\n')
+          .filter(line => line.includes('s("rave'))
+          .map(line =>
+            line.replace('s("rave', 's("bird')
+                .replace(/\.gain\([^)]+\)/, '.gain(.65)')
+          )
+          .join('\n')
+      : '';
+
+    mountStrudel(`// Borrowed Voices · Dual RAVE
+// Selected model: ${selectedModel}
+// "rave" = selected reconstruction
+// "bird" = additional bird layer in Both mode
+// "orig" = original recording
+
 samples('github:tidalcycles/dirt-samples')
-samples({ rave: ['${outUrl}'], orig: ['${inUrl}'] })
+samples({
+  rave: ['${primaryUrl}'],
+  bird: ['${birdUrl || primaryUrl}'],
+  orig: ['${inUrl}']
+})
+
 setcps(${st.bpm}/60/4)
-${st.body}`);
+
+${st.body}
+${extraLayer}`);
   }
 
   // ------------------------------------------------ Strudel loader (with fallback)
@@ -644,7 +837,7 @@ ${st.body}`);
     if (on) $('beatMsg').textContent = engine === 'strudel' ? 'Playing in Strudel. Edit the code and press Ctrl+Enter in the editor to update it live.' : 'Playing with the built-in beat player (Strudel unavailable).';
   }
   async function playBeat() {
-    if (!outBuf) return; await AC().resume();
+    if (!outBuf && !birdBuf) return; await AC().resume();
     const ed = strudelEl && strudelEl.editor;
     if (ed && typeof ed.evaluate === 'function') {
       try { await ed.evaluate(); setPlaying(true, 'strudel'); return; } catch (e) { console.warn('Strudel failed, using fallback', e); }
@@ -683,7 +876,16 @@ ${st.body}`);
         const i = fbStep % 16, bar = Math.floor(fbStep / 16);
         if (p.kick[i] === 'x') kick(fbNext);
         if (p.hat[i] === 'x') hat(fbNext);
-        if (p.rave[i] === 'x') sample(outBuf, fbNext, p.rate[bar % p.rate.length], 1);
+        if (p.rave[i] === 'x') {
+          const rate = p.rate[bar % p.rate.length];
+          if (selectedModel === 'both') {
+            if (outBuf) sample(outBuf, fbNext, rate, .7);
+            if (birdBuf) sample(birdBuf, fbNext, rate, .7);
+          } else {
+            const chosen = selectedModel === 'bird' ? birdBuf : outBuf;
+            if (chosen) sample(chosen, fbNext, rate, 1);
+          }
+        }
         if (i === 8 && bar % 2 === 1 && inBuf) sample(inBuf, fbNext, 1, .4);
         fbNext += sixteenth; fbStep++;
       }
