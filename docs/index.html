@@ -338,11 +338,11 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
   const STOP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
 
   // ------------------------------------------------ server
-  const PUBLIC_SERVER = 'https://smritis21-borrowed-voices.hf.space';
+  const PUBLIC_SERVER = 'SmritiS21/borrowed-voices-dual';
   const params = new URLSearchParams(location.search);
   function defaultServer() {
     if (params.get('server')) return params.get('server');
-    try { const s = localStorage.getItem('raveServer'); if (s) return s; } catch (e) {}
+    try { const s = localStorage.getItem('dualRaveServer'); if (s) return s; } catch (e) {}
     // Served by the model server itself (laptop on :7860)
     if (location.protocol.startsWith('http') && /:7860$/.test(location.host)) return location.origin;
     // On GitHub Pages, use the public Hugging Face Space
@@ -354,13 +354,13 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
   $('dlg').addEventListener('close', () => {
     if ($('dlg').returnValue !== 'save') return;
     SERVER = $('serverInput').value.trim().replace(/\/$/, '');
-    try { localStorage.setItem('raveServer', SERVER); } catch (e) {}
+    try { localStorage.setItem('dualRaveServer', SERVER); } catch (e) {}
     checkServer(true);
   });
   // Two kinds of server: our FastAPI server (laptop, /health + /reconstruct)
   // or the Hugging Face Gradio Space (*.hf.space), reached with @gradio/client.
   const GRADIO_CLIENT = 'https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js';
-  function isGradio() { try { return /\.hf\.space$/.test(new URL(SERVER).hostname); } catch (e) { return false; } }
+  function isGradio() { if (SERVER === PUBLIC_SERVER) return true; try { return /\.hf\.space$/.test(new URL(SERVER).hostname); } catch (e) { return false; } }
   let gmod = null, gclient = null, gfor = null;
   async function gradio() {
     gmod ||= await import(GRADIO_CLIENT);
@@ -368,25 +368,56 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
     return gclient;
   }
   async function getHealth() {
-    if (isGradio()) { const r = await (await gradio()).predict('/health'); return r.data[0]; }
+    if (isGradio()) { await gradio(); return { ok: true, model: 'Dual RAVE', sample_rate: 32000 }; }
     const r = await fetch(SERVER + '/health', { cache: 'no-store' });
     return r.json();
   }
   async function rebuildOnServer(wav, modelName = 'everyday') {
     if (isGradio()) {
-      if (modelName !== 'everyday') {
-        throw new Error('The original Gradio Space does not host the Bird model. Connect to our dual-model FastAPI server.');
+      const endpoint = modelName === 'bird'
+        ? '/rebuild_bird'
+        : '/rebuild_cpu';
+
+      const client = await gradio();
+      const result = await client.predict(endpoint, {
+        audio: gmod.handle_file(wav)
+      });
+
+      const file = result.data[0];
+      const info = result.data[1] || {};
+
+      if (!file || !file.url) {
+        throw new Error('Gradio did not return an audio URL');
       }
-      const r = await (await gradio()).predict('/rebuild_cpu', { audio: gmod.handle_file(wav) });
-      const file = r.data[0], info = r.data[1] || {};
-      const blob = await (await fetch(file.url)).blob();
-      return { blob, modelSec: info.processing_seconds || 0, sr: info.sample_rate || 48000 };
+
+      const response = await fetch(file.url);
+      if (!response.ok) throw new Error('Could not download reconstruction');
+
+      return {
+        blob: await response.blob(),
+        modelSec: info.processing_seconds || 0,
+        sr: info.sample_rate || (modelName === 'bird' ? 32000 : 48000)
+      };
     }
-    const fd = new FormData(); fd.append('audio', wav, 'sound.wav');
-    const r = await fetch(SERVER + '/reconstruct/' + modelName, { method: 'POST', body: fd });
-    if (!r.ok) throw new Error((await r.text()) || r.statusText);
-    return { blob: await r.blob(), modelSec: Number(r.headers.get('X-Processing-Seconds') || 0), sr: Number(r.headers.get('X-Sample-Rate') || 48000) };
+
+    // Preserve the local FastAPI backend for development.
+    const fd = new FormData();
+    fd.append('audio', wav, 'sound.wav');
+
+    const response = await fetch(
+      SERVER + '/reconstruct/' + modelName,
+      { method: 'POST', body: fd }
+    );
+
+    if (!response.ok) throw new Error(await response.text());
+
+    return {
+      blob: await response.blob(),
+      modelSec: Number(response.headers.get('X-Processing-Seconds') || 0),
+      sr: Number(response.headers.get('X-Sample-Rate') || 48000)
+    };
   }
+
   let serverOk = false;
   async function checkServer(announce) {
     $('pill').className = 'pill'; $('pillText').textContent = isGradio() ? 'Waking the Space…' : 'Connecting…';

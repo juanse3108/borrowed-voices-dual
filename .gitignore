@@ -19,3 +19,7 @@ docs/index_original.html
 docs/index_before_dual_js.html
 docs/index_before_strudel.html
 docs/index_before_birds.html
+
+# Hugging Face deployment model copies
+hf_deploy/models/
+docs/index_before_public_backend.html
