@@ -225,6 +225,10 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
           <button class="chip" data-ex="knock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 18h16M7 18V9a5 5 0 0 1 10 0v9"/></svg>Knock</button>
           <button class="chip" data-ex="clap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v4M5.6 5.6l2.8 2.8M18.4 5.6l-2.8 2.8M4 14l8 7 8-7-4-5H8z"/></svg>Clap</button>
           <button class="chip" data-ex="typing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Typing</button>
+          <button class="chip" data-bird="blackbird">🐦 Blackbird</button>
+          <button class="chip" data-bird="nightingale">🐦 Nightingale</button>
+          <button class="chip" data-bird="robin">🐦 Robin</button>
+          <button class="chip" data-bird="wren">🐦 Wren</button>
           <label class="chip upload"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Upload<input type="file" id="fileIn" accept="audio/*"></label>
         </div>
       </div>
@@ -517,6 +521,37 @@ dialog::backdrop{background:rgba(15,23,42,.35)}
     catch (err) { toast('Could not read that audio file.', true); }
     e.target.value = '';
   };
+
+  // Real bird recordings from our BirdSet dataset.
+  document.querySelectorAll('[data-bird]').forEach((button) => {
+    button.onclick = async () => {
+      if (busy) return;
+
+      const bird = button.dataset.bird;
+      const base = location.pathname === '/'
+        ? '/static/birds/'
+        : 'birds/';
+
+      try {
+        await AC().resume();
+
+        const response = await fetch(base + bird + '.wav');
+        if (!response.ok) {
+          throw new Error('HTTP ' + response.status);
+        }
+
+        const decoded = await AC().decodeAudioData(
+          await response.arrayBuffer()
+        );
+
+        await useAudio(toMono(decoded), decoded.sampleRate);
+
+      } catch (error) {
+        console.error('Bird sample:', error);
+        toast('Could not load the ' + bird + ' recording.', true);
+      }
+    };
+  });
 
   // synthesised example sounds (no microphone needed)
   async function synth(kind) {
